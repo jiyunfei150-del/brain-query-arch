@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>html,body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>智能问数引擎架构说明</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* 版式：长文说明文档。桌面左侧固定目录 + 右侧正文栏（正文约 40 字宽，插图放宽）；手机目录收到顶部。
+   深青 = cc / Claude 能看到的部分，橙 = 只在内网流动的全量数据 */
+:root {
+  --bg: #f4f6f8;
+  --paper: #ffffff;
+  --ink: #18222f;
+  --sub: #4d5969;
+  --faint: #7a8594;
+  --rule: #d9dee6;
+  --wash: #edf1f5;
+  --teal: #0d7a72;
+  --teal-wash: #e2f2ef;
+  --orange: #b85a1d;
+  --orange-wash: #fbefe4;
+  --plate: #ffffff;
+  --f-display: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --f-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10151b; --paper: #171e27; --ink: #e6ebf1; --sub: #b0bac7; --faint: #8592a2; --rule: #2c3644; --wash: #1e2631;
+    --teal: #44c4b7; --teal-wash: #13322f; --orange: #f0a466; --orange-wash: #37261a; --plate: #f7f8fa;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10151b; --paper: #171e27; --ink: #e6ebf1; --sub: #b0bac7; --faint: #8592a2; --rule: #2c3644; --wash: #1e2631;
+  --teal: #44c4b7; --teal-wash: #13322f; --orange: #f0a466; --orange-wash: #37261a; --plate: #f7f8fa;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.85; }
+a { color: var(--teal); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, img:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+code { font-family: var(--f-mono); font-size: .84em; background: var(--wash); border-radius: 4px; padding: 1px 5px; word-break: break-all; }
+strong { font-weight: 700; }
+
+.layout { max-width: 1240px; margin: 0 auto; padding-inline: 20px; padding-block: 0 80px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 48px; }
+aside.toc { position: sticky; top: env(safe-area-inset-top, 0px); align-self: start; max-height: 100vh; overflow-y: auto; padding-block: 40px 24px; font-size: 14px; }
+aside.toc .toc-title { font-size: 12px; letter-spacing: .16em; color: var(--faint); font-weight: 700; margin-bottom: 10px; }
+aside.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+aside.toc a { display: block; text-decoration: none; color: var(--sub); padding: 4px 10px; border-left: 2px solid transparent; line-height: 1.5; }
+aside.toc a:hover { color: var(--ink); }
+aside.toc a.on { color: var(--teal); border-left-color: var(--teal); font-weight: 600; }
+aside.toc .sub-a { padding-left: 22px; font-size: 13px; color: var(--faint); }
+
+main { min-width: 0; padding-block: 40px 0; }
+.col { max-width: 760px; }
+
+/* 封面 */
+.cover { display: grid; gap: 18px; padding-bottom: 36px; border-bottom: 1px solid var(--rule); }
+.kicker { font-size: 12px; letter-spacing: .18em; color: var(--teal); font-weight: 700; }
+.cover h1 { font-family: var(--f-display); font-weight: 900; font-size: 44px; line-height: 1.2; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+.cover .lead { font-size: 18px; color: var(--sub); margin: 0; max-width: 40em; }
+.cover-meta { display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 13px; color: var(--faint); }
+.cover-meta b { color: var(--sub); font-weight: 600; margin-right: 6px; }
+.figures { display: flex; flex-wrap: wrap; gap: 10px 36px; padding-block: 4px; }
+.figures div { display: grid; gap: 0; }
+.figures b { font-family: var(--f-display); font-weight: 900; font-size: 34px; line-height: 1.1; color: var(--teal); font-variant-numeric: tabular-nums; }
+.figures span { font-size: 13px; color: var(--sub); }
+.readpath { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.readpath div { background: var(--paper); padding: 12px 16px; font-size: 14px; color: var(--sub); }
+.readpath b { display: block; color: var(--ink); font-size: 13px; letter-spacing: .04em; }
+
+/* 章节 */
+section.ch { padding-top: 64px; display: grid; gap: 20px; }
+.ch-head { display: grid; gap: 8px; }
+.ch-no { font-family: var(--f-mono); font-size: 13px; color: var(--teal); letter-spacing: .1em; }
+h2 { font-family: var(--f-display); font-size: 30px; font-weight: 700; line-height: 1.3; margin: 0; text-wrap: balance; }
+h3 { font-family: var(--f-display); font-size: 21px; font-weight: 700; line-height: 1.4; margin: 20px 0 0; text-wrap: balance; }
+h4 { font-size: 16px; font-weight: 700; margin: 0; }
+p { margin: 0; }
+.col > * + * { margin-top: 14px; }
+.ch-head p { color: var(--sub); font-size: 17px; }
+ul.plain, ol.plain { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+
+/* 三个关键认识 */
+.keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.key { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 18px 20px; display: grid; gap: 8px; align-content: start; }
+.key .n { font-family: var(--f-display); font-size: 30px; font-weight: 900; color: var(--teal); line-height: 1; }
+.key h4 { font-size: 17px; }
+.key p { font-size: 15px; color: var(--sub); }
+
+/* 插图 */
+figure { margin: 0; display: grid; gap: 10px; }
+.plate { background: var(--plate); border: 1px solid var(--rule); border-radius: 10px; padding: 10px; }
+.plate img { display: block; width: 100%; height: auto; border-radius: 4px; cursor: zoom-in; }
+figcaption { font-size: 14px; color: var(--sub); max-width: 760px; }
+figcaption b { color: var(--ink); margin-right: 6px; }
+
+/* 旅程步骤 */
+ol.journey { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; max-width: 760px; }
+ol.journey > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; padding: 18px 0; border-top: 1px solid var(--rule); }
+ol.journey > li:last-child { border-bottom: 1px solid var(--rule); }
+.jn { font-family: var(--f-display); font-weight: 900; font-size: 26px; line-height: 1.2; color: var(--faint); }
+li.cc .jn { color: var(--teal); }
+li.in .jn { color: var(--orange); }
+.jbody { display: grid; gap: 6px; min-width: 0; }
+.jbody h4 { font-size: 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jbody p { color: var(--sub); font-size: 15px; }
+.who { font-size: 12px; font-weight: 600; padding: 0 8px; border-radius: 999px; border: 1px solid currentColor; line-height: 20px; color: var(--faint); }
+li.cc .who { color: var(--teal); }
+li.in .who { color: var(--orange); }
+
+/* 问答块 */
+.qa { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 22px 24px; display: grid; gap: 12px; max-width: 760px; }
+.qa .q { font-family: var(--f-display); font-size: 20px; font-weight: 700; }
+.qa .a1 { font-size: 18px; font-weight: 700; color: var(--teal); }
+.qa p { color: var(--ink); }
+
+/* 设计卡：问题 / 做法 / 效果 */
+.designs { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.design { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 18px 20px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.design h4 { font-size: 17px; }
+.design dl { margin: 0; display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 6px 10px; font-size: 14.5px; }
+.design dt { color: var(--faint); font-weight: 600; }
+.design dd { margin: 0; color: var(--ink); }
+.design .src { font-family: var(--f-mono); font-size: 12px; color: var(--teal); }
+
+/* 表格 */
+.tbl { overflow-x: auto; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; min-width: 660px; font-size: 14.5px; line-height: 1.65; }
+th, td { text-align: left; vertical-align: top; padding: 11px 16px; border-bottom: 1px solid var(--rule); }
+th { font-size: 12.5px; letter-spacing: .06em; color: var(--faint); font-weight: 600; background: var(--wash); }
+tbody tr:last-child td { border-bottom: 0; }
+td.k { font-weight: 600; white-space: nowrap; }
+.tbl code { white-space: nowrap; word-break: normal; display: inline-block; margin: 1px 2px 1px 0; }
+td.dim { color: var(--faint); }
+.pill { display: inline-block; font-size: 12px; padding: 0 8px; border-radius: 999px; border: 1px solid currentColor; line-height: 20px; white-space: nowrap; font-weight: 600; }
+.pill.t { color: var(--teal); }
+.pill.o { color: var(--orange); }
+.pill.g { color: var(--faint); }
+
+/* 守门链：竖向流水线 */
+ol.gates { list-style: none; margin: 0; padding: 0; max-width: 760px; counter-reset: g; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; }
+ol.gates li { counter-increment: g; display: grid; grid-template-columns: 30px 6.5em minmax(0, 1fr); gap: 2px 14px; align-items: start; padding: 12px 18px; border-top: 1px solid var(--rule); position: relative; }
+ol.gates li:first-child { border-top: 0; }
+ol.gates li::before { content: counter(g); width: 26px; height: 26px; border-radius: 50%; background: var(--teal-wash); color: var(--teal); font-family: var(--f-mono); font-size: 13px; font-weight: 500; display: grid; place-items: center; margin-top: 1px; }
+ol.gates li.end::before { background: var(--orange-wash); color: var(--orange); }
+ol.gates li b { font-size: 15px; color: var(--ink); line-height: 1.8; }
+ol.gates li span { font-size: 14.5px; color: var(--sub); line-height: 1.8; }
+@media (max-width: 560px) { ol.gates li { grid-template-columns: 30px minmax(0, 1fr); } ol.gates li span { grid-column: 2; } }
+
+/* 标记对照 */
+.markers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.mk-card { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+.mk-card .lab { font-size: 12.5px; letter-spacing: .06em; color: var(--faint); font-weight: 600; padding: 10px 16px; background: var(--wash); border-bottom: 1px solid var(--rule); }
+.mk-card pre { margin: 0; padding: 14px 16px; font-family: var(--f-body); font-size: 14px; line-height: 1.75; white-space: pre-wrap; word-break: break-word; color: var(--ink); }
+.mk-card pre .m { color: var(--teal); font-weight: 500; font-family: var(--f-mono); font-size: 13px; }
+.mini-chart { padding: 14px 16px; display: grid; gap: 10px; }
+.mini-chart svg { width: 100%; height: auto; display: block; }
+.mini-chart .cap { font-size: 13px; color: var(--sub); }
+.mc-axis { stroke: var(--rule); stroke-width: 1; }
+.mc-line { stroke: var(--teal); stroke-width: 2.4; fill: none; }
+.mc-area { fill: var(--teal-wash); }
+.mc-dot { fill: var(--teal); }
+.mc-txt { fill: var(--faint); font-size: 10px; font-family: var(--f-body); }
+.mini-table { width: 100%; min-width: 0; font-size: 12.5px; }
+.mini-table td, .mini-table th { padding: 4px 8px; }
+
+/* 帧序 */
+.frames { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-family: var(--f-mono); font-size: 13px; }
+.frames span { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 10px; }
+.frames span.hl { border-color: var(--teal); color: var(--teal); }
+.frames i { font-style: normal; color: var(--faint); }
+
+/* 场景卡 */
+.scenes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.scene { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 18px 20px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.scene h4 { font-size: 17px; }
+.scene .u, .scene .s { font-size: 14.5px; }
+.scene .u { color: var(--ink); }
+.scene .s { color: var(--sub); }
+.scene .u::before { content: "用户："; color: var(--faint); font-weight: 600; }
+.scene .s::before { content: "后台："; color: var(--faint); font-weight: 600; }
+
+/* 原则 */
+ol.principles { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; max-width: 760px; counter-reset: p; }
+ol.principles li { counter-increment: p; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 14px; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 20px; }
+ol.principles li::before { content: counter(p); font-family: var(--f-display); font-weight: 900; font-size: 24px; color: var(--teal); line-height: 1.3; }
+ol.principles h4 { font-size: 16.5px; }
+ol.principles p { font-size: 14.5px; color: var(--sub); margin-top: 4px; }
+
+/* 术语表 */
+dl.gloss { margin: 0; display: grid; grid-template-columns: minmax(7em, max-content) minmax(0, 1fr); background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; max-width: 880px; }
+dl.gloss dt, dl.gloss dd { padding: 10px 16px; border-bottom: 1px solid var(--rule); margin: 0; font-size: 14.5px; }
+dl.gloss dt { font-weight: 700; background: var(--wash); }
+dl.gloss dd { color: var(--sub); }
+dl.gloss dt:last-of-type, dl.gloss dd:last-of-type { border-bottom: 0; }
+
+.note { font-size: 14px; color: var(--faint); }
+.callout { border-left: 3px solid var(--orange); background: var(--orange-wash); padding: 12px 16px; border-radius: 0 8px 8px 0; font-size: 15px; max-width: 760px; }
+.callout.t { border-left-color: var(--teal); background: var(--teal-wash); }
+footer { margin-top: 72px; padding-top: 18px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--faint); display: grid; gap: 4px; max-width: 760px; }
+
+/* 放大查看 */
+.lightbox { position: fixed; inset: 0; background: rgba(10, 14, 20, .88); display: grid; place-items: center; padding: 20px; z-index: 50; overflow: auto; cursor: zoom-out; }
+.lightbox[hidden] { display: none; }
+.lightbox img { max-width: none; width: min(1536px, 100%); height: auto; background: #fff; border-radius: 6px; }
+.lightbox .close { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: 16px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: 999px; padding: 4px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+
+@media (max-width: 980px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding-inline: 16px; }
+  aside.toc { position: static; max-height: none; padding-block: 24px 0; border-bottom: 1px solid var(--rule); padding-bottom: 16px; }
+  aside.toc ol { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  aside.toc .sub-a { display: none; }
+  main { padding-top: 28px; }
+}
+@media (max-width: 520px) {
+  .cover h1 { font-size: 32px; }
+  h2 { font-size: 24px; }
+  body { font-size: 15.5px; }
+  ol.journey > li { grid-template-columns: 34px minmax(0, 1fr); gap: 10px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside class="toc" aria-label="目录">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#overview">1 一页看懂</a></li>
+    <li><a href="#journey">2 一个问题的全流程</a></li>
+    <li><a href="#is-cc">3 整个架构是 cc 吗</a></li>
+    <li><a href="#cc">4 cc 引擎怎么工作</a></li>
+    <li><a href="#parts">5 核心组件</a></li>
+    <li><a class="sub-a" href="#tools">工具层</a></li>
+    <li><a class="sub-a" href="#guard">SQL 安全网</a></li>
+    <li><a class="sub-a" href="#knowledge">知识体系</a></li>
+    <li><a class="sub-a" href="#render">结论与呈现</a></li>
+    <li><a class="sub-a" href="#memory">记忆</a></li>
+    <li><a class="sub-a" href="#events">事件协议</a></li>
+    <li><a class="sub-a" href="#models">模型与数据边界</a></li>
+    <li><a href="#platform">6 平台页面对照</a></li>
+    <li><a href="#features">7 功能清单</a></li>
+    <li><a href="#principles">8 设计原则</a></li>
+    <li><a href="#ops">9 运行与发布</a></li>
+    <li><a href="#glossary">10 术语表</a></li>
+    <li><a href="#codemap">附录 代码地图</a></li>
+  </ol>
+</aside>
+
+<main>
+<header class="cover">
+  <div class="kicker">BRAIN-QUERY · 架构说明</div>
+  <h1>智能问数引擎架构说明</h1>
+  <p class="lead">BOKE「智能问数」背后的服务怎么把一句中文问题变成可信的数据结论：由哪些部分组成，各自负责什么，为什么这样设计。</p>
+  <div class="cover-meta">
+    <span><b>适用读者</b>产品、前端、平台同事，新加入的研发</span>
+    <span><b>基线</b>origin/dev 95b402e · 2026-10-10</span>
+    <span><b>负责人</b>吉云飞</span>
+  </div>
+  <div class="figures" aria-label="关键数字">
+    <div><b>3</b><span>种可换引擎</span></div>
+    <div><b>20</b><span>个公共工具</span></div>
+    <div><b>7</b><span>道 SQL 守门</span></div>
+    <div><b>34</b><span>种图式</span></div>
+  </div>
+  <div class="readpath">
+    <div><b>只有 5 分钟</b>读第 1、2 章</div>
+    <div><b>想知道"是不是 cc"</b>读第 3、4 章</div>
+    <div><b>要对接或排障</b>读第 5、6、9 章</div>
+    <div><b>要改代码</b>再读附录代码地图</div>
+  </div>
+</header>
+
+<!-- 1 -->
+<section class="ch" id="overview">
+  <div class="ch-head col">
+    <div class="ch-no">第 1 章</div>
+    <h2>一页看懂</h2>
+    <p>智能问数是一个面向游戏数仓的自然语言问数服务。用户用中文提问，服务找到正确的指标口径和数据表，让模型写出 SQL，经过代码校验后到数仓执行，最后写成带表格和图表的中文结论。整个过程以流式推送的方式实时显示在页面上。</p>
+  </div>
+  <div class="keys">
+    <div class="key"><span class="n">1</span><h4>中间的"取数大脑"可以换</h4><p>服务把"找数据、写 SQL"这段循环做成可插拔引擎，目前有 cc、codex、react 三种。平台主流量用的是 cc，也就是 Claude Code。</p></div>
+    <div class="key"><span class="n">2</span><h4>模型负责想，代码负责把关和呈现</h4><p>模型决定查什么、怎么查；SQL 是否合规、口径是否对、日期怎么算、图表怎么画，都由代码确定性完成。</p></div>
+    <div class="key"><span class="n">3</span><h4>真实数据不出内网</h4><p>境外的 Claude 只看元数据和少量样本。完整查询结果留在内网，结论由内网模型来写。</p></div>
+  </div>
+  <figure>
+    <div class="plate"><img src="img/01.webp" alt="架构总览图：左侧从上到下是使用方、接入层、编排层、可插拔引擎层、Agent 公共能力、公共基础层、数据与知识；深青色一列串起一次普通问数经过的组件；右侧模型分组以红色虚线数据边界分为境外与内网；底部数据库与每日同步" loading="lazy" tabindex="0"></div>
+    <figcaption><b>图 1　架构总览</b>从上往下是调用方向，深青色一列是一次普通问数经过的组件。右侧是模型：红色虚线以上的境外模型只处理元数据，以下的内网模型可以处理真实数据。底部的数据库都放在调用它的组件正下方。点击图片可放大。</figcaption>
+  </figure>
+  <div class="col">
+    <p>各层的分工：</p>
+    <ul class="plain">
+      <li><strong>使用方</strong>：BOKE 平台的对话页和管理页、飞书机器人与订阅中心，以及通过 MCP 接入的外部 Agent。</li>
+      <li><strong>接入层</strong>：一个 FastAPI 服务，负责鉴权、接收参数、建立流式连接。它不写业务逻辑。</li>
+      <li><strong>编排层</strong>：判断这次请求是普通问数、技能报告、大盘解读还是跨项目分析，选好引擎，管理取消和心跳。</li>
+      <li><strong>引擎层</strong>：真正跑"思考、调工具、看结果、再思考"循环的地方。三种引擎可以互换。</li>
+      <li><strong>Agent 公共能力</strong>：三种引擎共用的工具、提示词、事件协议、结论链、模型路由、记忆和技能。</li>
+      <li><strong>公共基础层</strong>：与模型无关的确定性能力，如 SQL 安全网、数字格式与图表、知识检索、存储连接和配置读取。</li>
+      <li><strong>数据与知识</strong>：StarRocks 数仓、Weaviate 知识库、Neo4j 图谱、SQLite 会话库和飞书；平台每天凌晨 3 点把指标、表结构、维度和用户画像同步进来。</li>
+      <li><strong>模型</strong>（图右侧）：由模型路由按档位调用。境外模型只处理元数据和降敏样本，内网模型负责写结论、向量化和看图。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="ch" id="journey">
+  <div class="ch-head col">
+    <div class="ch-no">第 2 章</div>
+    <h2>从一个问题看全流程</h2>
+    <p>以对话页推荐问题里的「近 7 天充值人数走势如何？」为例，跟着它走一遍。</p>
+  </div>
+  <figure>
+    <div class="plate"><img src="img/02.webp" alt="四条泳道的流程图：平台页面、服务代码、Claude、内网模型；八个步骤依次为提问、接单、分流、取数规划、守门与执行、交接、出稿、呈现，第 4、5 步之间循环多轮，服务全程以 SSE 向页面推送过程" loading="lazy" tabindex="0"></div>
+    <figcaption><b>图 2　一次问数的旅程</b>按"谁在做"分成四条泳道。深青色是 Claude 的步骤，橙色是内网模型，灰色是服务代码和页面。第 4、5 步之间会循环多轮，直到数据够了。</figcaption>
+  </figure>
+  <ol class="journey">
+    <li><span class="jn">1</span><div class="jbody"><h4>提问<span class="who">平台</span></h4><p>用户在 BOKE 对话页选择项目「猎鱼达人 3D」，保持 Auto 档，输入问题。页面向服务的 <code>/ask/stream/cc</code> 发起请求，带上项目、会话编号、用户凭据和档位。</p></div></li>
+    <li><span class="jn">2</span><div class="jbody"><h4>接单<span class="who">服务</span></h4><p>接入层检查参数并清理乱码字符，再核对项目是否存在、用户凭据是否有效、服务是否正在发版排水。编排层判断这是一次普通问数，选定 cc 引擎，并立刻给页面推一条"已开始"的消息，让用户知道请求已被接下。</p></div></li>
+    <li><span class="jn">3</span><div class="jbody"><h4>分流<span class="who">服务</span></h4><p>先看能不能走快车道：如果这是对上一轮的小修改（比如"换成近 30 天"），一次模型调用直接改写上一轮的 SQL；如果是首轮的单日简单题，连模型都不调，代码直接编译执行。这道题是 7 天的时间窗，走完整流程。随后由代码判断难度选档：简单题用低档模型，归因、排查这类复杂题用中档。</p></div></li>
+    <li class="cc"><span class="jn">4</span><div class="jbody"><h4>取数规划<span class="who">Claude</span></h4><p>从连接池里借一个已经启动好的 Claude CLI 进程。Claude 拿到取数规则和本轮前言，前言里写着项目信息、最近几轮对话，以及代码已经算好的具体日期（"近 7 天"不让模型心算）。接着 Claude 自己调用工具：先查真题库有没有验证过的同类 SQL，再查指标库里「充值人数」的口径，查表结构，最后按登记口径编译 SQL，或在必要时手写。</p></div></li>
+    <li><span class="jn">5</span><div class="jbody"><h4>守门与执行<span class="who">服务</span></h4><p>Claude 调用执行工具后，SQL 先由代码过 SQL 安全网：清洗、校验表和字段、对照口径、换算业务日、拦截越权操作。通过后用这个用户自己的凭据到 StarRocks 执行，所以用户看不到的数据，问数也查不到。完整结果留在服务主进程里并编上号（E1、E2…），Claude 只拿到列名、统计和前 3 行。</p></div></li>
+    <li class="cc"><span class="jn">6</span><div class="jbody"><h4>交接<span class="who">Claude</span></h4><p>数据够了，Claude 调用"提交结论要点"工具，交出自己的分析判断和写作指导。口径、SQL、时间窗和数据块由系统自动拼装，不需要它复述。到这里 Claude 的工作就结束了。第 4、5 步通常会来回好几轮：Claude 看到降敏结果后决定是否补查。</p></div></li>
+    <li class="in"><span class="jn">7</span><div class="jbody"><h4>出稿<span class="who">内网模型</span></h4><p>内网结论模型读取完整数据和写作指导，流式写出结论。它不画图，只在文中写一个图表标记；结论流式链看到标记后，从数据块里取数，确定性地画出折线图和表格。</p></div></li>
+    <li><span class="jn">8</span><div class="jbody"><h4>呈现与收尾<span class="who">服务</span></h4><p>页面在整个过程中依次收到：每个工具步骤的过程信息、结论正文、最多 3 条追问建议、耗时和 token 用量，最后是结束信号。服务随后把这一轮写进会话记忆，把跑通的 SQL 沉淀进真题库，并存档备查。</p></div></li>
+  </ol>
+</section>
+
+<!-- 3 -->
+<section class="ch" id="is-cc">
+  <div class="ch-head col">
+    <div class="ch-no">第 3 章</div>
+    <h2>整个架构是 cc 吗？</h2>
+  </div>
+  <div class="qa">
+    <div class="q">常见的说法是"问数现在是 cc 架构"。准确吗？</div>
+    <div class="a1">主流量跑在 cc 上，但架构本身不是 cc。</div>
+    <p>brain-query 是一个自己的问数服务。接口、编排、工具、SQL 安全网、事件协议和结论链都是服务自己的。cc 只是插在中间的一种引擎，负责跑"思考、调工具、看结果"那段循环。平台对话页调用的是 cc 入口，所以生产上实际跑的是 cc；配置里的默认引擎仍然是 react，只在调用方不指定引擎时生效。</p>
+  </div>
+  <figure>
+    <div class="plate"><img src="img/03.webp" alt="四个入口经同一条选引擎规则进入 cc、codex、react 三种引擎之一，每张引擎卡列出运行方式、调工具方式、模型和特有能力；cc 到 codex 有一条切流虚线；三种引擎下方是共用的工具、提示词、SQL 安全网、事件协议和结论链" loading="lazy" tabindex="0"></div>
+    <figcaption><b>图 3　一个服务，三个可换的引擎</b>四个入口经同一条规则选引擎；橙色虚线是切流，不改前端就能把 cc 的流量改派给 codex。三种引擎下面共用的东西只有一份。</figcaption>
+  </figure>
+  <div class="col">
+    <h3>为什么要做成可换的引擎</h3>
+    <ul class="plain">
+      <li><strong>不绑定一家模型厂商。</strong>模型的价格、能力和可用性变化很快，换引擎不需要改接口和前端。</li>
+      <li><strong>可以同题对拍。</strong>三种引擎用同一套工具和规则，比较出来的差异只来自引擎本身，便于评估质量和成本。</li>
+      <li><strong>出问题可以一键切流。</strong>配置里可以把某个入口的流量改派给另一个引擎，不用改前端、不用改路由；目标引擎在本机跑不了时自动忽略改派。</li>
+    </ul>
+    <h3>三种引擎有什么不同</h3>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th></th><th>cc <span class="pill t">主流量</span></th><th>codex</th><th>react <span class="pill g">配置默认</span></th></tr></thead>
+    <tbody>
+      <tr><td class="k">怎么运行</td><td>Agent SDK 驱动 Claude CLI 子进程</td><td>Codex SDK 驱动 codex 程序</td><td>服务进程内的 LangGraph 循环</td></tr>
+      <tr><td class="k">怎么调工具</td><td>MCP 子进程，拿结构化结果</td><td>MCP 子进程，拿文本化结果</td><td>进程内直接调用</td></tr>
+      <tr><td class="k">取数模型</td><td>中档 Sonnet 5.5（默认）<br>低档 GLM-5.3 · 高档 Opus 5.5</td><td>中档 gpt-5.6-sol（默认）<br>低档 GLM-5.3 · 高档 gpt-6-astra</td><td>MiniMax-M3</td></tr>
+      <tr><td class="k">谁写结论</td><td colspan="3">三家都由内网结论模型写</td></tr>
+      <tr><td class="k">真题库</td><td>唯一写入方</td><td>只读</td><td>只读</td></tr>
+    </tbody>
+  </table></div>
+  <div class="col">
+    <p><strong>一次请求用哪个引擎</strong>按这个顺序决定：请求里显式指定的引擎（包括 <code>/ask/stream/cc</code> 这类显式入口）优先；其次是页面模型配置里"深度 / 快速"两种模式的映射（启用模型配置时）；再次是配置文件里的默认值。引擎被关闭或不可用时直接报错，不会悄悄换成别的引擎。</p>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="ch" id="cc">
+  <div class="ch-head col">
+    <div class="ch-no">第 4 章</div>
+    <h2>cc 引擎怎么工作</h2>
+    <p>cc 的一次请求分两个阶段：阶段 A 由 Claude 当"导演"，自主取数；阶段 B 由内网模型当"执笔"，写出结论。两个阶段之间隔着一条数据边界。</p>
+  </div>
+  <figure>
+    <div class="plate"><img src="img/04.webp" alt="cc 两阶段机制图：红色虚线数据边界之上是境外 Claude 模型，只收到提示词和降敏样本；边界之下的内网里，阶段 A 由 Claude CLI 与 MCP 工具子进程循环取数，全量结果和凭据经 ctx 通道留在内网，阶段 B 由内网结论模型出稿，结论流式链成表成图后经 SSE 推送，最后由主进程收尾" loading="lazy" tabindex="0"></div>
+    <figcaption><b>图 4　cc 的两阶段与数据边界</b>穿过红线往上走的只有提示词和降敏样本。完整结果和用户凭据通过 ctx 通道在内网流转，交给阶段 B。</figcaption>
+  </figure>
+  <div class="col">
+    <h3>阶段 A：Claude 自主取数</h3>
+    <p>Claude CLI 是一个独立的子进程，它通过 MCP 协议调用服务的 20 个公共工具。工具跑在另一个子进程里，查知识库、执行 SQL 都在那里完成。工具把完整结果写进 ctx 通道（按会话存放在服务器本地），只把降敏后的样本返回给 Claude。用户凭据也只走 ctx 通道，工具参数里只有会话编号，所以模型从头到尾看不到凭据。</p>
+    <h3>阶段 B：内网模型出稿</h3>
+    <p>Claude 调用"提交结论要点"后，服务主进程从 ctx 通道取回完整数据和交接材料，交给内网结论模型。结论产线放在主进程的收尾必经路径上，所以"结论出自内网模型"是结构上保证的，不靠提示词约束。</p>
+    <div class="callout">任何一个阶段失败，页面上看到的都是真实的错误原因。早期版本失败后会悄悄回落到另一条链路，表面上像成功，结果排障时绕了很多弯路，后来专门拆掉了这种回落。</div>
+    <h3>cc 的关键设计</h3>
+  </div>
+  <div class="designs">
+    <div class="design"><h4>连接池</h4><dl><dt>问题</dt><dd>每次现启动 CLI 和工具进程要好几秒，而且同一个进程连续服务多人会串话。</dd><dt>做法</dt><dd>预先拉起一批进程备用，借出后只服务一次问数，用完销毁，后台再补一个。</dd><dt>效果</dt><dd>省掉启动时间，同时杜绝跨用户串话。</dd></dl><span class="src">engines/claude/pool.py</span></div>
+    <div class="design"><h4>快车道</h4><dl><dt>问题</dt><dd>"换成近 30 天"这种小追问，走完整工具循环要四十秒左右。</dd><dt>做法</dt><dd>追问时一次模型调用判断是否小修改并直接改写 SQL；首轮单日简单题零模型调用直接编译执行。拿不准就回到完整流程。</dd><dt>效果</dt><dd>目标耗时 12–25 秒，改写的 SQL 照样过安全网。</dd></dl><span class="src">fastlane.py</span></div>
+    <div class="design"><h4>自动分档</h4><dl><dt>问题</dt><dd>简单题用最贵的模型浪费，复杂题用便宜模型容易答错。</dd><dt>做法</dt><dd>Auto 档由代码判断：问题只命中登记指标、去掉指标名和时间后没有别的实质内容，就用低档；其余用中档。高档要显式选，或在问句里点名模型。</dd><dt>效果</dt><dd>判断零模型调用。拿不准时一律中档，宁可多花钱也不答砸。</dd></dl><span class="src">effort_auto.py</span></div>
+    <div class="design"><h4>数据降敏</h4><dl><dt>问题</dt><dd>Claude 走境外接口，不能把真实业务数据整表发出去。</dd><dt>做法</dt><dd>默认 sample 档：只给列名、行数、每列统计和前 3 行。另有零真实值的 shape 档，以及联调用的 full 档。</dd><dt>效果</dt><dd>Claude 能判断数据对不对，完整数据留在内网。</dd></dl><span class="src">config/cc.yaml · data_exposure</span></div>
+    <div class="design"><h4>缓存保温</h4><dl><dt>问题</dt><dd>每次调用都带约 2.7 万 token 的公共前缀，缓存冷了首次调用要 30 秒以上。</dd><dt>做法</dt><dd>工作时段内空闲超过阈值，就补发一句极短的请求续上缓存；有人提问时提问本身就在续命。</dd><dt>效果</dt><dd>首次调用降到约 8 秒，提问密集时不额外花钱。</dd></dl><span class="src">cache_keepalive.py</span></div>
+    <div class="design"><h4>真题库沉淀</h4><dl><dt>问题</dt><dd>同类问题每次从零写 SQL，既慢又可能每次写得不一样。</dd><dt>做法</dt><dd>跑通的轮次沉淀成参数化"真题"，下次同类题先匹配真题，换个时间窗直接执行。</dd><dt>效果</dt><dd>同题同 SQL，结果可复现。只有 cc 写入，避免多条产线互相干扰。</dd></dl><span class="src">knowledge/bank/sqlbank.py</span></div>
+  </div>
+  <p class="note col">另外两个小部件：<strong>请求改写中转</strong>在本机转发请求，补上 CLI 发不出的请求字段（例如给 GLM 低档关闭思考）；<strong>结果紧凑编码</strong>把工具结果按列压缩后再发给模型，减少写进缓存的 token。</p>
+</section>
+
+<!-- 5 -->
+<section class="ch" id="parts">
+  <div class="ch-head col">
+    <div class="ch-no">第 5 章</div>
+    <h2>核心组件</h2>
+    <p>这一章逐个说明三种引擎共用的部分。它们决定了问数的质量和安全，不随引擎变化。</p>
+  </div>
+
+  <div class="col" id="tools">
+    <h3>5.1 工具层：模型的"手"</h3>
+    <p>模型本身不能查数据，它通过工具和外界打交道。所有工具只有一份声明和实现，三种引擎各自把它转换成自己的调用格式，所以"同一个工具在三个引擎里行为不一样"这种问题不会出现。工具有三条硬约定：工具内部不调用模型；返回结果是模型唯一能看到的东西；失败不抛异常，而是把原因写进结果，让模型据此调整。</p>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th>用途</th><th>工具</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td class="k">找口径</td><td><code>recall_metrics</code> <code>knowledge_context</code> <code>analytical_tools</code> <code>graph_context</code></td><td>召回指标定义和 sql_hint；查知识库文档；调取分析包；查图谱里的关联表和血缘</td></tr>
+      <tr><td class="k">找数据</td><td><code>load_metadata</code> <code>resolve_time</code> <code>user_query</code></td><td>看表结构（也能按关键词语义找表）；把"近 7 天"解析成具体日期；按用户权限查平台元数据</td></tr>
+      <tr><td class="k">取数与计算</td><td><code>bank</code> <code>compile_sql</code> <code>execute_sql</code> <code>sandbox_sql</code> <code>ml_analyze</code></td><td>先试真题库；登记指标按 sql_hint 编译并执行；执行手写 SQL；对已取回的数据做二次计算（不再访问数仓）；预测、归因、异常检测等建模</td></tr>
+      <tr><td class="k">分析过程</td><td><code>session_context</code> <code>track_analysis</code> <code>conclude_brief</code></td><td>取会话历史详情；记录已证实的发现和待验证的假设；收尾时提交结论要点</td></tr>
+      <tr><td class="k">交付与输入</td><td><code>export_file</code> <code>feishu_doc</code> <code>session_files</code> <code>view_image</code> <code>web_search</code></td><td>导出 CSV / HTML / PDF；写飞书文档；读写本会话文件；看图（交视觉模型读成文字）；联网检索（默认关闭）</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="col" id="guard">
+    <h3>5.2 SQL 安全网</h3>
+    <p>模型写的 SQL 不能直接信任：它可能混进中文解释、用错字段、漏掉口径条件，或者把时区算错。所以每条模型生成的 SQL 在执行前都要逐条通过下面这条链，任何节点或引擎都不允许自己另写一个简化版本。</p>
+  </div>
+  <ol class="gates">
+    <li><b>清洗</b><span>去掉中文解释、Markdown 围栏和注释，正文必须以 SELECT 或 WITH 开头</span></li>
+    <li><b>校验</b><span>表和字段必须真实存在，符合 StarRocks 方言；尾逗号这类小错自动修好</span></li>
+    <li><b>口径守门</b><span>对照指标库的 sql_hint 检查过滤条件、聚合方式和时间列，缺了就打回</span></li>
+    <li><b>业务日守门</b><span>按项目的时区偏移换算日期边界和按日分组，判断不了就拒绝执行</span></li>
+    <li><b>日桶</b><span>直接按时间戳分组的写法，自动改成按天分组</span></li>
+    <li><b>硬拦截</b><span>跨项目的库、查询系统元数据，一律拒绝</span></li>
+    <li class="end"><b>执行与落账</b><span>用用户凭据执行，结果编号 E1、E2…，结论里的数字都要能对上编号</span></li>
+  </ol>
+  <p class="note col">被打回时，工具会把原因写进结果，模型据此改写重试。页面过程区会显示"需修正"而不是报错。</p>
+
+  <div class="col" id="knowledge">
+    <h3>5.3 知识体系：模型取数时参考什么</h3>
+    <p>问数准不准，关键在于模型能不能找到正确的口径。服务把平台上的各类知识同步到本地知识库，供工具检索。</p>
+  </div>
+  <figure>
+    <div class="plate"><img src="img/05.webp" alt="知识体系图：左侧是口径裁决顺序，依次为指标库 sql_hint、表名与字段名、字段注释，并附 log_type 例子；右侧六行，每行是一类知识从来源到存放位置再到读取它的工具" loading="lazy" tabindex="0"></div>
+    <figcaption><b>图 5　取数时模型参考的知识</b>左边是口径冲突时的裁决顺序。右边每一行是一类知识：从哪来、存在哪、模型用哪个工具读。</figcaption>
+  </figure>
+  <div class="col">
+    <p><strong>权威级别</strong>：指标库里的 sql_hint 最权威，其次是元数据里的表名和字段名，字段注释排最后。注释常常过时，不能用它推翻前两者。比如某个指标的权威条件是 <code>log_type=2490008</code>，而一些旧注释里写的是 8，问数必须以指标库为准。</p>
+    <p><strong>怎么保持最新</strong>：每天凌晨 3 点定时任务从平台同步项目、指标、表结构、维度值和用户画像；管理页上修改 Skill、分析包、知识库和指标时，平台会把改动推送过来。</p>
+    <p><strong>缺口怎么办</strong>：如果需要的字段或指标根本不存在，问数会直接说明缺什么、该去哪里补，不会拿一个相近的口径凑出一个数。</p>
+  </div>
+
+  <div class="col" id="render">
+    <h3>5.4 结论与呈现：模型只写标记，代码来画</h3>
+    <p>结论模型不写图表代码，只在文中写标记。结论流式链在文字流出的过程中识别这些标记，从对应的数据块里取数，确定性地生成表格和图表。这样图表里的每个数字都来自真实查询结果，不会被模型改写或编造。</p>
+  </div>
+  <div class="markers">
+    <div class="mk-card"><div class="lab">结论模型写的（示意）</div><pre>近 7 天充值人数整体平稳，10 月 6 日最高，比首日高出约一成。
+<span class="m">{chart:充值人数@折线}</span>
+<span class="m">{table:充值人数.前7行}</span></pre></div>
+    <div class="mk-card"><div class="lab">用户看到的（示意，数字为虚构）</div>
+      <div class="mini-chart">
+        <svg viewBox="0 0 300 110" role="img" aria-label="示意折线图：七天充值人数走势，第六天最高">
+          <line class="mc-axis" x1="20" y1="90" x2="290" y2="90"/>
+          <path class="mc-area" d="M20,62 L65,58 L110,64 L155,55 L200,50 L245,32 L290,46 L290,90 L20,90 Z"/>
+          <polyline class="mc-line" points="20,62 65,58 110,64 155,55 200,50 245,32 290,46"/>
+          <circle class="mc-dot" cx="245" cy="32" r="3.5"/>
+          <text class="mc-txt" x="20" y="104" text-anchor="middle">10-01</text>
+          <text class="mc-txt" x="155" y="104" text-anchor="middle">10-04</text>
+          <text class="mc-txt" x="245" y="104" text-anchor="middle">10-06</text>
+          <text class="mc-txt" x="245" y="24" text-anchor="middle">最高</text>
+        </svg>
+        <span class="cap">标记被替换成折线图和表格，数据取自编号的查询结果</span>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <p>这么做源于一次教训：早期让模型直接写图表配置，一类问题集中出现图表渲染失败和数字对不上。现在支持 34 种图式（折线、柱状、堆叠、热力图、漏斗、瀑布等）和两维交叉表；普通回答默认最多 6 张图，技能报告不限。数字格式（千分位、百分比量纲、金额单位）也由代码统一处理。</p>
+  </div>
+
+  <div class="col" id="memory">
+    <h3>5.5 记忆</h3>
+    <ul class="plain">
+      <li><strong>会话记忆</strong>（SQLite）：最近 3 轮注入完整信息（问句、指标、时间窗、去掉具体数值的结论摘要），到第 12 轮为止更早的轮次只列一行问句目录，模型需要时再调工具取详情。</li>
+      <li><strong>跨会话用户记忆</strong>：只记事实，例如用户和团队约定过的口径、关注的对象、正在做的事，不记偏好。写入和注入各有一个开关，默认都关。</li>
+      <li><strong>知识类记忆</strong>：黑话和历史问句存在 Weaviate，用户画像和图谱存在 Neo4j。</li>
+      <li><strong>真题库</strong>：见第 4 章。</li>
+    </ul>
+    <p class="note">测试账号统一通过一个判断函数过滤，不会进入画像和统计。</p>
+  </div>
+
+  <div class="col" id="events">
+    <h3>5.6 事件协议：为什么页面能实时看到过程</h3>
+    <p>服务和页面之间是一条 SSE 流式连接。每个步骤开始、产出、结束都会推一条消息（帧），页面据此画出过程区。三种引擎各自写一个适配器，把自己的内部状态翻译成同一套帧，所以前端只需要认一种格式。</p>
+  </div>
+  <div class="frames">
+    <span>started</span><i>→</i><span>步骤 start / delta / end（可并发）</span><i>→</i><span class="hl">conclusion</span><i>→</i><span>followups（≤ 3 条）</span><i>→</i><span>duration</span><i>→</i><span>tokens</span><i>→</i><span>end</span>
+  </div>
+  <p class="note col">同名步骤可以同时有多个，用 step 编号配对。工具被打回或失败时，页面上显示的是面向用户的说明，原始错误只进日志。字段定义见 <code>docs/接口手册/CC问数SSE事件字典.md</code>。</p>
+
+  <div class="col" id="models">
+    <h3>5.7 模型与数据边界</h3>
+    <p>所有模型名只在 <code>config/llm.yaml</code> 一处登记。模型分两类：<strong>外部档</strong>走境外网关，只能处理元数据；<strong>内部档</strong>走内网，可以处理真实业务数据。改变这条边界必须经过负责人确认。</p>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th>用途</th><th>模型（按备用顺序）</th><th>看到什么</th></tr></thead>
+    <tbody>
+      <tr><td class="k">cc 取数</td><td>低档 GLM-5.3 · 中档 Sonnet 5.5 · 高档 Opus 5.5</td><td><span class="pill t">元数据 + 降敏样本</span></td></tr>
+      <tr><td class="k">codex 取数</td><td>低档 GLM-5.3 · 中档 gpt-5.6-sol · 高档 gpt-6-astra</td><td class="dim">经 AI 网关 / 智谱官方</td></tr>
+      <tr><td class="k">react 取数</td><td>MiniMax-M3</td><td class="dim">经 MiniMax 官方接口</td></tr>
+      <tr><td class="k">写结论</td><td>内网 glm-5.3-flash → deepseek-v4.1-flash → qwen38-flash-next，兜底内网快档</td><td><span class="pill o">完整数据</span></td></tr>
+      <tr><td class="k">技能规划、报告骨架</td><td>Sonnet 5.5 → Sonnet 5</td><td><span class="pill t">只看元数据</span></td></tr>
+      <tr><td class="k">跨项目决策与报告</td><td>Opus 5.5 → Fable 5.1</td><td class="dim">Anthropic 官方</td></tr>
+      <tr><td class="k">用户记忆、向量化、看图</td><td>内网 glm-5.3-flash；Qwen3-Embedding-8B；内网视觉模型</td><td><span class="pill o">内网处理</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="note col">所有档位默认不开"思考"，需要时请求里显式打开。模型名大小写有路由含义（例如大写开头的 DeepSeek 是内网部署，小写的 deepseek 是官方接口），不能统一转小写。</p>
+</section>
+
+<!-- 6 -->
+<section class="ch" id="platform">
+  <div class="ch-head col">
+    <div class="ch-no">第 6 章</div>
+    <h2>平台页面与后端的对应</h2>
+    <p>BOKE「智能问数」菜单下的页面分两类：对话页上的每个控件变成问数请求里的一个字段；管理页把配置和知识推送给服务。</p>
+  </div>
+  <div class="col"><h3>对话页</h3></div>
+  <div class="tbl"><table>
+    <thead><tr><th>页面上</th><th>请求字段</th><th>服务怎么处理</th></tr></thead>
+    <tbody>
+      <tr><td class="k">深度模式 / 快速模式</td><td><code>interaction_mode</code></td><td>启用页面模型配置后，按「框架与模式」映射到引擎和模型；显式引擎入口优先</td></tr>
+      <tr><td class="k">Auto 下拉</td><td><code>effort</code></td><td>auto 由代码判断难度选档；也可固定为低 / 中 / 高档</td></tr>
+      <tr><td class="k">当前项目</td><td><code>project_id</code></td><td>决定查哪个项目的知识和数仓；传多个项目时进入跨项目分析</td></tr>
+      <tr><td class="k">选择技能</td><td><code>mode=skill</code> · <code>skill_id</code></td><td>进入技能报告产线</td></tr>
+      <tr><td class="k">附件</td><td><code>attachment_ids</code></td><td>文件先经上传接口存入本会话，再带进上下文；图片交视觉模型读成文字</td></tr>
+      <tr><td class="k">产出：飞书文档</td><td><code>deliver_type=feishu_doc</code></td><td>本轮结果写成飞书文档，一个会话一篇，链接附在结论末尾</td></tr>
+      <tr><td class="k">推荐问题、左侧历史</td><td><code>GET /suggest</code> · <code>GET /history</code></td><td>按项目给推荐问题；历史来自会话库</td></tr>
+    </tbody>
+  </table></div>
+  <div class="col"><h3>管理页</h3></div>
+  <div class="tbl"><table>
+    <thead><tr><th>页面</th><th>推送到</th><th>存在哪</th><th>谁在用</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Skill 管理</td><td><code>/skill/sync</code></td><td>实例的技能目录，含报告模板</td><td>技能报告产线；cc 路径把技能全文作为分析框架</td></tr>
+      <tr><td class="k">分析包管理</td><td><code>/analytical-tool/sync</code></td><td>分析包库（方法型 / 场景型，按项目可见）</td><td>分析包工具；系统按问题自动选包，前端也可指定</td></tr>
+      <tr><td class="k">知识库</td><td><code>/knowledge/sync</code></td><td>Weaviate 知识文档</td><td>知识库工具</td></tr>
+      <tr><td class="k">指标管理</td><td><code>/metrics/*</code> 与每日同步</td><td>Weaviate 指标集合</td><td>指标召回、口径守门</td></tr>
+      <tr><td class="k">数据仓库、表详情</td><td>每日同步</td><td>Weaviate 表结构集合（含取值画像）</td><td>表结构工具、SQL 校验</td></tr>
+      <tr><td class="k">订阅中心</td><td>平台定时调用问数接口（<code>request_channel=time_task</code>）</td><td>—</td><td>走同一条问数链路，结论转成飞书卡片格式，由平台推送</td></tr>
+      <tr><td class="k">权限管理</td><td class="dim">平台侧</td><td>—</td><td>服务只接收用户凭据，交给工具按用户权限执行</td></tr>
+      <tr><td class="k">MCP 管理</td><td class="dim">平台侧</td><td>—</td><td>服务端相关的有两处：对外开放问数的 MCP 服务；按用户权限查元数据的 db-query 通道</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note col">"平台侧"表示服务代码里没有对应实现。订阅推送由平台发出，这一点依据是服务里没有推送代码，属于推断。</p>
+</section>
+
+<!-- 7 -->
+<section class="ch" id="features">
+  <div class="ch-head col">
+    <div class="ch-no">第 7 章</div>
+    <h2>功能清单</h2>
+    <p>按使用场景列出，每项写清用户做什么、后台做什么。</p>
+  </div>
+  <div class="scenes">
+    <div class="scene"><h4>日常问数</h4><p class="u">用中文问一个数据问题。</p><p class="s">第 2 章的完整流程：召回口径、写 SQL、守门、执行、出结论和图表。</p></div>
+    <div class="scene"><h4>追问</h4><p class="u">在上一轮基础上继续问，或改个条件。</p><p class="s">会话记忆带上前几轮；小修改走快车道直接改写 SQL。</p></div>
+    <div class="scene"><h4>技能报告</h4><p class="u">选一个 Skill，例如「捕鱼游戏王大盘解读」。</p><p class="s">召回指标后规划模块，逐模块取数，生成报告网页（墨澜或自由版式），保留 7 天。</p></div>
+    <div class="scene"><h4>大盘解读</h4><p class="u">看日报并追问"今天大盘怎么样"。</p><p class="s">每天预先生成摘要和推荐追问，追问走独立链路。</p></div>
+    <div class="scene"><h4>跨项目分析</h4><p class="u">一次比较多个项目。</p><p class="s">协调者统一时间窗，把问题改写后派给各项目并行取数，复核口径后汇总成报告。</p></div>
+    <div class="scene"><h4>飞书文档</h4><p class="u">点"产出：飞书文档"，或在对话里要求写文档。</p><p class="s">按证据成稿、自检、核对疑点、写入并回读，一个会话一篇。</p></div>
+    <div class="scene"><h4>订阅与飞书机器人</h4><p class="u">订阅一个问题定期推送，或在飞书里直接问。</p><p class="s">同一条问数链路，结论转成飞书卡片格式。</p></div>
+    <div class="scene"><h4>导出与附件</h4><p class="u">要一份 CSV / PDF，或上传文件、截图让它看。</p><p class="s">导出文件存为会话交付物；图片交视觉模型读成文字后再分析。</p></div>
+    <div class="scene"><h4>预测与归因</h4><p class="u">问"下周会怎样""为什么跌了"。</p><p class="s">自动建模工具做预测、留存外推、归因、异常检测；分析包提供 RFM、留存、异动归因等方法。</p></div>
+    <div class="scene"><h4>SQL 智能助手</h4><p class="u">问某张表是干什么的，或让它从源表写 SQL。</p><p class="s">独立服务（端口 18777），只凭查询平台的元数据回答，不读指标库，也不执行查询。</p></div>
+    <div class="scene"><h4>对外 MCP</h4><p class="u">在内部 IDE 或 agent 平台里调用问数能力。</p><p class="s">MCP 服务使用与内部相同的工具表和提示词，保证内外查出来的数一致。</p></div>
+    <div class="scene"><h4>页面模型配置</h4><p class="u">在页面上切换各引擎、各档位用的模型。</p><p class="s">保存后约 5 秒生效、无需重启；总开关关闭时一切按配置文件走。</p></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="ch" id="principles">
+  <div class="ch-head col">
+    <div class="ch-no">第 8 章</div>
+    <h2>设计原则</h2>
+    <p>这些原则大多来自真实的故障或负责人的明确要求。理解它们，就能理解代码为什么长成现在这样。</p>
+  </div>
+  <ol class="principles">
+    <li><div><h4>决策留给模型，证据给足</h4><p>不同项目的数据内核差异很大，用硬规则、白名单去钳制模型，换一个项目就会出错。正确做法是给模型更完整的证据（口径、表结构、取值画像、历史真题），由模型决定怎么查。</p></div></li>
+    <li><div><h4>确定性的事交给代码</h4><p>日期解析、SQL 校验、口径守门、图表绘制、数字格式都由代码完成。模型擅长理解和规划，不擅长心算日期和手写配置。</p></div></li>
+    <li><div><h4>缺口就说缺口，不凑数</h4><p>需要的字段或指标不存在时，明确告诉用户缺什么、去哪补。用窗口累计顶替、用近似口径归并，都会产生看起来合理但错误的数字。</p></div></li>
+    <li><div><h4>失败要看得见</h4><p>失败直接报出真实原因，不悄悄回落成"看起来成功"。旁路能力（日志、指标、缓存预热）可以失败不影响主流程，但必须留下可定位的日志。</p></div></li>
+    <li><div><h4>同一规则只有一份</h4><p>工具声明、SQL 校验、事件格式、模型名都只有一个权威来源。三个引擎能行为一致，靠的就是这些东西只写一遍。</p></div></li>
+    <li><div><h4>公布的契约要和实现对得上</h4><p>曾有两次全线瘫痪源于同一个原因：工具对外公布的参数格式和实际实现不一致，所有调用都被拒。现在工具注册必须经过统一的签名绑定；需要跨进程传递的字段必须登记在白名单里，否则会被静默丢弃。</p></div></li>
+  </ol>
+</section>
+
+<!-- 9 -->
+<section class="ch" id="ops">
+  <div class="ch-head col">
+    <div class="ch-no">第 9 章</div>
+    <h2>运行与发布</h2>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th>项</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td class="k">实例</td><td>正式 <code>brain-query</code>（端口 18765）、预发 <code>brain-query-test</code>（端口 18766），都用 systemd 管理；SQL 智能助手端口 18777，整台机器一个实例。旧的 18770 实例已于 2026-09-01 退役。</td></tr>
+      <tr><td class="k">知识库</td><td>Weaviate 内嵌在主服务里，服务端口 8079，正式和预发共用。验证生产数据只能访问 8079，单独起 Python 连接会启动一个空库。</td></tr>
+      <tr><td class="k">日志</td><td>在 <code>/var/log/&lt;服务名&gt;.log</code>，journalctl 里看不到。</td></tr>
+      <tr><td class="k">配置</td><td><code>config/*.yaml</code> 热读，改后约 5 秒生效：<code>llm.yaml</code>（模型）、<code>session.yaml</code>（引擎与会话）、<code>cc.yaml</code> / <code>codex.yaml</code>（引擎行为）、<code>prompts.yaml</code>（提示词）、<code>projects.yaml</code>（项目注册）。密钥只放每台机器的 <code>deploy/.env</code>。</td></tr>
+      <tr><td class="k">每日同步</td><td>凌晨 3 点运行 <code>deploy/sync_metrics_bq.sh</code>：发现项目 → 平台信息 → 初始化项目 → 指标 → 表结构 → 维度 → 用户画像。改其中任何脚本的参数都要同步改这个入口。</td></tr>
+      <tr><td class="k">发布流程</td><td>开发推送到 dev 分支 → 平台工单 dev → pre → 预发 18766 → 正式 18765；master 只由负责人合并发版。</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 10 -->
+<section class="ch" id="glossary">
+  <div class="ch-head col">
+    <div class="ch-no">第 10 章</div>
+    <h2>术语表</h2>
+  </div>
+  <dl class="gloss">
+    <dt>引擎</dt><dd>跑"思考、调工具、看结果"循环的部分。目前有 cc、codex、react 三种，可互换。</dd>
+    <dt>cc</dt><dd>基于 Claude Code CLI 的引擎，由 Claude Agent SDK 驱动，是平台主流量使用的引擎。</dd>
+    <dt>MCP</dt><dd>模型调用外部工具的协议。cc 和 codex 通过 MCP 子进程调用服务的工具。</dd>
+    <dt>口径 / sql_hint</dt><dd>一个指标的权威计算方式。sql_hint 是指标库里登记的 SQL 写法提示，是最高权威。</dd>
+    <dt>档位（effort）</dt><dd>低 / 中 / 高三档，对应不同价格和能力的模型；Auto 由代码自动选。</dd>
+    <dt>快车道</dt><dd>跳过完整工具循环的加速路径：追问改写和简单题直通。</dd>
+    <dt>降敏</dt><dd>发给境外模型前把查询结果裁剪成列名、统计和少量样本。</dd>
+    <dt>数据边界</dt><dd>外部档模型只处理元数据，内部档模型才处理真实业务数据。</dd>
+    <dt>ctx 通道</dt><dd>按会话存在服务器本地的跨进程通道，传递用户凭据和完整查询结果，不经过模型。</dd>
+    <dt>前言</dt><dd>每次请求附在提示词前的上下文：项目、代码解析好的时间窗、最近几轮对话等。</dd>
+    <dt>守门</dt><dd>SQL 执行前的确定性检查，见 5.2 节。</dd>
+    <dt>业务日</dt><dd>按项目时区和数据延迟换算后的"一天"，与服务器日期可能不同。</dd>
+    <dt>数据块 / E 编号</dt><dd>每次查询结果的编号，结论中的数字和图表都引用它。</dd>
+    <dt>标记</dt><dd>结论里的 <code>{table:…}</code>、<code>{chart:…}</code>，由代码替换成表格和图表。</dd>
+    <dt>真题库</dt><dd>跑通并验证过的 SQL，参数化后供同类问题复用。</dd>
+    <dt>技能（Skill）</dt><dd>平台上定义的可复用分析指令，驱动生成固定结构的报告。</dd>
+    <dt>分析包</dt><dd>用 Markdown 定义的分析方法或业务场景清单，分方法型和场景型。</dd>
+    <dt>SSE / 帧</dt><dd>服务向页面单向推送消息的流式连接；每条消息叫一帧。</dd>
+    <dt>排水</dt><dd>发版前不再接新请求、等在途请求跑完。</dd>
+    <dt>切流</dt><dd>不改前端和路由，把某个入口的流量改派给另一个引擎。</dd>
+  </dl>
+</section>
+
+<!-- 附录 -->
+<section class="ch" id="codemap">
+  <div class="ch-head col">
+    <div class="ch-no">附录</div>
+    <h2>代码地图</h2>
+    <p>给要改代码的同事。路径相对 <code>scripts/</code>；目录职责与红线以仓库根目录的 AGENTS.md 为准。</p>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th>部分</th><th>位置</th><th>备注</th></tr></thead>
+    <tbody>
+      <tr><td class="k">服务入口</td><td><code>server.py</code></td><td>只做装配、预热、健康检查</td></tr>
+      <tr><td class="k">问数接口</td><td><code>api/routers/ask_router.py</code> → <code>api/services/ask_service.py</code></td><td>请求字段定义在 AskRequest</td></tr>
+      <tr><td class="k">编排</td><td><code>agents/runtime/</code></td><td>ask_stream 分流、engine_selection 选引擎、cross_stream 跨项目、session_document 飞书文档、marker_stream 结论流式链</td></tr>
+      <tr><td class="k">cc 引擎</td><td><code>agents/engines/claude/</code></td><td>runner_cc、pool、fastlane、effort_auto、mcp_server、conclude、cache_keepalive、request_proxy</td></tr>
+      <tr><td class="k">codex / react</td><td><code>agents/engines/codex/</code> · <code>agents/engines/react/</code></td><td>各自的 events.py 导出事件适配器</td></tr>
+      <tr><td class="k">工具</td><td><code>agents/tools/</code></td><td>声明在 <code>&lt;名&gt;.py</code>，实现在 <code>impl/</code>，ctx 通道在 <code>context.py</code></td></tr>
+      <tr><td class="k">事件 / 状态</td><td><code>agents/events/</code> · <code>agents/state/</code></td><td>帧定义与公共状态契约</td></tr>
+      <tr><td class="k">提示词 / 模型</td><td><code>agents/prompts/</code> · <code>agents/models/</code></td><td>取数提示词 agent.py；模型配置、路由、故障转移</td></tr>
+      <tr><td class="k">记忆 / 技能</td><td><code>agents/memory/</code> · <code>agents/skills/</code></td><td>会话与跨会话记忆；技能报告产线</td></tr>
+      <tr><td class="k">内置业务</td><td><code>agents/builtins/</code></td><td>query 问数、dashboard 大盘、cross_project 跨项目、sql_assistant SQL 助手</td></tr>
+      <tr><td class="k">SQL / 展示 / 知识</td><td><code>sql/</code> · <code>presentation/</code> · <code>knowledge/</code></td><td>守门链；格式化与图式；检索、同步、真题库</td></tr>
+      <tr><td class="k">配置 / 存储 / 交付物</td><td><code>configuration/</code> · <code>storage/</code> · <code>artifacts/</code></td><td>路径与热读；连接单例；文件落盘与飞书客户端</td></tr>
+      <tr><td class="k">对外 MCP</td><td><code>mcp_service/</code></td><td>与内部同一份工具表和提示词</td></tr>
+      <tr><td class="k">同步脚本</td><td><code>sync_*.py</code> · <code>jobs/</code> · <code>deploy/sync_metrics_bq.sh</code></td><td>每日 3 点定时任务</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<footer>
+  <span>本文依据 AGENTS.md、docs/harness指南 技术文档、问数引擎交接手册，以及 origin/dev 95b402e 上的配置与代码整理。本地 dev-jyf2 分支上部分模块是更早的版本，以 dev 为准。</span>
+  <span>插图均由代码绘制。</span>
+</footer>
+</main>
+</div>
+
+<div class="lightbox" id="lb" hidden role="dialog" aria-modal="true" aria-label="放大查看插图">
+  <button class="close" type="button" id="lb-close">关闭</button>
+  <img id="lb-img" alt="">
+</div>
+
+<script>
+(function () {
+  var lb = document.getElementById('lb'), lbImg = document.getElementById('lb-img');
+  function open(img) { lbImg.src = img.src; lbImg.alt = img.alt; lb.hidden = false; document.getElementById('lb-close').focus(); }
+  function close() { lb.hidden = true; lbImg.removeAttribute('src'); }
+  document.querySelectorAll('.plate img').forEach(function (img) {
+    img.addEventListener('click', function () { open(img); });
+    img.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(img); } });
+  });
+  lb.addEventListener('click', close);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !lb.hidden) close(); });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll('aside.toc a'));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute('href')); });
+  if (!('IntersectionObserver' in window)) return;
+  var current = null;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) { if (en.isIntersecting) current = en.target.id; });
+    links.forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + current); });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  targets.forEach(function (t) { if (t) io.observe(t); });
+})();
+</script>
+
+</body>
+</html>
